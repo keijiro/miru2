@@ -6,7 +6,15 @@ import Metal
 enum PanelAction: Equatable {
     case back, close, scroll, entry(Int)
     case media, play, mute, loopStart, loopEnd, panorama, seek
+    case toggleFit, adjacentFile(Int), skip(Int)
     case move(Vec2), resize(Vec2)
+
+    var revealsHandles: Bool {
+        switch self {
+        case .move, .resize, .back, .toggleFit, .adjacentFile, .skip: return true
+        default: return false
+        }
+    }
 }
 
 struct Button {
@@ -90,6 +98,32 @@ struct PanelUI {
     var back: Button {
         Button(action: .back, rect: Rect(0.03, 0.03, 0.15, 0.068), label: "← Back")
     }
+    func mediaButtons(on panel: Panel, panorama: Bool) -> [Button] {
+        guard let entry = panel.entry else { return [] }
+        let inset: Float = 0.03
+        let width: Float = size.x < 0.44 ? 0.08 : 0.12
+        let height: Float = 0.052
+        let bottom = size.y - inset - height
+        let middle = (size.y - height) / 2
+        let right = size.x - inset - width
+        var buttons = [back]
+        if panel.adjacentEntry(-1) != nil {
+            buttons.append(Button(action: .adjacentFile(-1), rect: Rect(inset, bottom, width, height), label: "Prev"))
+        }
+        if panel.adjacentEntry(1) != nil {
+            buttons.append(Button(action: .adjacentFile(1), rect: Rect(right, bottom, width, height), label: "Next"))
+        }
+        if entry.kind != .audio && !panorama {
+            buttons.append(Button(action: .toggleFit, rect: Rect((size.x - width) / 2, bottom, width, height),
+                                  label: panel.fit ? "Fit" : "Fill"))
+        }
+        if panel.playback != nil {
+            buttons.append(Button(action: .skip(-10), rect: Rect(inset, middle, width, height), label: "−10 s"))
+            buttons.append(Button(action: .skip(10), rect: Rect(right, middle, width, height), label: "+10 s"))
+        }
+        return buttons
+    }
+
     var close: Button {
         Button(action: .close, rect: Rect(size.x - Self.margin - 0.12, 0.017, 0.12, 0.058), label: "Close")
     }

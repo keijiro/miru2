@@ -289,10 +289,12 @@ final class Renderer {
         let ui = panel.ui
         let playback = panel.playback
         if !isPanorama, let playback, let frame = playback.frame {
-            output.quad(panel.placement, .full, .video(frame, playback.videoUV.cropped(to: panel.mediaCrop)))
+            if panel.fit { output.quad(panel.placement, .full, .fill([0.07, 0.07, 0.07, 1])) }
+            output.quad(panel.placement, panel.mediaBounds, .video(frame, playback.videoUV.cropped(to: panel.mediaCrop)),
+                        offset: 0.0005)
         } else if let texture = panel.image {
             output.quad(panel.placement, .full, .fill([0.07, 0.07, 0.07, 1]))
-            output.quad(panel.placement, .full, .texture(texture, panel.mediaCrop), offset: 0.0005)
+            output.quad(panel.placement, panel.mediaBounds, .texture(texture, panel.mediaCrop), offset: 0.0005)
         } else {
             let status: String
             if playback?.failed == true || panel.imageFailed { status = "Could not open this file" }
@@ -303,8 +305,10 @@ final class Renderer {
             drawLabel(status, slot: .message, in: ui.message, on: panel, size: 29, centered: true, output: &output)
         }
         if panel.gripOpacity > 0 {
-            let opacity = panel.gripOpacity * (panel.backHighlighted ? 1 : 0.25)
-            drawButtons([ui.back], on: panel, opacity: opacity, output: &output)
+            for button in ui.mediaButtons(on: panel, panorama: isPanorama) {
+                let opacity = panel.gripOpacity * (panel.litActions.contains(button.action) ? 1 : 0.25)
+                drawButtons([button], on: panel, opacity: opacity, output: &output)
+            }
         }
         guard let start = panel.transportChanged, let playback else { return }
         let age = time - start

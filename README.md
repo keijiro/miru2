@@ -17,7 +17,7 @@ The first build creates `.build/runtime/oxrsys-runtime.toml` with `passthrough_e
 
 miru uses `~/Movies` as its media library by default. Pass `--library DIRECTORY` to use a different folder. Window placement, open files, mute settings, and the active panorama and its orientation are saved per library. Playback supports the video and audio formats available through AVFoundation. Audio plays through the Mac.
 
-Video and audio resume from their saved positions with their A/B loop points. Miru saves playback history when you return to the browser or quit. If you open the same file in multiple views, the last view closed supplies the saved state. When quitting with several views of the same file still open, the most recently opened view supplies it.
+Video and audio resume from their saved positions with their A/B loop points. Miru saves playback history when you switch files, return to the browser, or quit. If you open the same file in multiple views, the last view closed supplies the saved state. When quitting with several views of the same file still open, the most recently opened view supplies it.
 
 Playback history is stored in `~/Library/Application Support/Miru/Playback.json`. The browser reuses image and video thumbnails from `~/Library/Caches/Miru/Thumbnails/v1/` and trims the cache when it exceeds 256 MiB.
 
@@ -44,10 +44,13 @@ In the Simulator, select **Search for Server**, then **Connect**. Click the stre
 | Point at the file list and drag with the trigger, or tilt the pointing controller’s thumbstick up or down | Scroll through files and folders |
 | Select **↑ Up** | Return to the parent folder at its previous scroll position |
 | Tap a video or audio window | Show or hide the playback panel below the window |
-| Drag inside an image or flat video window | Pan the cropped media |
+| Drag inside an image or flat video window | Pan the cropped media in Fill mode |
 | Drag inside the active panorama’s video window with the trigger | Rotate the panorama left, right, up, or down |
 | Select the hemisphere icon in the playback controls | Toggle a 180° equirectangular side-by-side video as the background, with the left eye first |
-| Point at the upper-left corner inside a media window or near its edges | Reveal **← Back** and the window handles. Select **← Back** to return to the browser, where **Close** closes the window |
+| Point at a media window’s edge or one of its hidden buttons | Reveal the window handles and buttons. Select **← Back** at the upper left to return to the browser |
+| Select **Fill** or **Fit** at the bottom center of an image or flat video | Switch between filling the window (the default) and fitting the whole image inside it |
+| Select **Prev** at the bottom left or **Next** at the bottom right | Open the adjacent media file in the same folder, in browser order. Each button appears only when a file exists in that direction |
+| Select **−10 s** or **+10 s** halfway down either side of a video or audio window | Seek backward or forward by ten seconds |
 
 Press `Ctrl+C` in the terminal to end the session.
 

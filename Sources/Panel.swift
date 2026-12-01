@@ -9,6 +9,7 @@ struct SavedPanel: Codable {
     var placement: Placement
     var directory: URL
     var media: URL?
+    var fit: Bool?
     var pan: Vec2?
     var paused = false
     var muted = false
@@ -35,7 +36,7 @@ final class Panel {
     private(set) var litGrips: [Vec2] = []
     private(set) var gripOpacity: Float = 0
 
-    private(set) var backHighlighted = false
+    private(set) var litActions: [PanelAction] = []
 
     func updateHover(_ actions: [PanelAction], delta: Float) {
         hovered = actions
@@ -45,10 +46,10 @@ final class Panel {
             default: return nil
             }
         }
-        let reveal = !grips.isEmpty || actions.contains(.back)
+        let reveal = actions.contains(where: \.revealsHandles)
         if reveal {
             litGrips = grips
-            backHighlighted = actions.contains(.back)
+            litActions = actions
         }
         gripOpacity = clamp(gripOpacity + (reveal ? delta : -delta) / 0.09, 0, 1)
     }
@@ -67,6 +68,7 @@ final class Panel {
         transportChanged = time
     }
 
+    var fit = false
     var pan = Vec2.zero
 
     var browser: Bool { entry == nil }
@@ -86,9 +88,16 @@ final class Panel {
     }
 
     var mediaOverflow: Vec2 {
-        guard let aspect = contentAspect else { return .zero }
+        guard !fit, let aspect = contentAspect else { return .zero }
         let size = placement.size
         return simd_max([size.y * aspect - size.x, size.x / aspect - size.y], .zero)
+    }
+
+    var mediaBounds: Rect {
+        guard fit, let aspect = contentAspect else { return .full }
+        let relative = aspect * placement.size.y / placement.size.x
+        let width = min(1, relative), height = min(1, 1 / relative)
+        return Rect((1 - width) / 2, (1 - height) / 2, width, height)
     }
 
     var mediaCrop: Rect {
@@ -96,6 +105,21 @@ final class Panel {
         let cropped = overflow / (placement.size + overflow)
         let start = (Vec2(repeating: 1) - pan) * cropped * 0.5
         return Rect(start.x, start.y, 1 - cropped.x, 1 - cropped.y)
+    }
+
+    // Explicitly opened files can be outside the library. Navigate their own folder in that case.
+    private var navigationRoot: URL
+
+    func canOpenAdjacent(_ entry: MediaEntry) -> Bool {
+        isInside(entry.url.resolvingSymlinksInPath(), root: navigationRoot)
+    }
+
+    private var entryIndex: Int?
+    func adjacentEntry(_ offset: Int) -> MediaEntry? {
+        guard let entryIndex else { return nil }
+        let index = entryIndex + offset
+        guard entries.indices.contains(index), entries[index].kind != .folder else { return nil }
+        return entries[index]
     }
 
     private var listing: MediaLoad<Result<[MediaEntry], Error>>?
@@ -113,6 +137,7 @@ final class Panel {
         self.placement = placement
         self.directory = directory
         self.root = root
+        self.navigationRoot = root
         self.device = device
     }
 
@@ -128,6 +153,8 @@ final class Panel {
             transportChanged = nil
             mediaStarted = nil
         }
+        entryIndex = nil
+        navigationRoot = root
         directory = url
         resetThumbnails()
         entries = []
@@ -213,13 +240,16 @@ final class Panel {
 
     func open(_ entry: MediaEntry, state: SavedPanel? = nil,
               history: PlaybackHistory? = nil, at time: Double? = nil) {
-        listing = nil
         mediaStarted = time
-        if time == nil {
-            entries = []
-            resetThumbnails()
-        }
+        transportChanged = nil
         self.entry = entry
+        if entries.isEmpty {
+            let folder = entry.url.deletingLastPathComponent().resolvingSymlinksInPath()
+            navigationRoot = isInside(folder, root: root) ? root : folder
+            listing = loadDirectory(folder, root: navigationRoot)
+        }
+        entryIndex = entries.firstIndex { $0.url == entry.url }
+        if let state { fit = state.fit ?? false }
         if let stored = state?.pan, stored.allFinite {
             pan = simd_clamp(stored, Vec2(repeating: -1), Vec2(repeating: 1))
         } else {
@@ -247,7 +277,6 @@ final class Panel {
         bodyStarted = bodyStarted ?? hostTime
         if let start = mediaStarted, hostTime - start >= Self.outlineDuration {
             mediaStarted = nil
-            entries = []
             resetThumbnails()
         }
         if controls, transportChanged == nil, mediaStarted == nil, openingAge(at: hostTime) >= Self.openingDuration {
@@ -259,10 +288,11 @@ final class Panel {
             case .success(let entries): self.entries = entries
             case .failure(let error): listingError = error.localizedDescription
             }
-            if directory != root || !parents.isEmpty {
+            if browser && (directory != root || !parents.isEmpty) {
                 let parent = MediaEntry(url: parents.last?.directory ?? directory.deletingLastPathComponent(), kind: .folder, isParent: true)
                 entries.insert(parent, at: 0)
             }
+            if let entry { entryIndex = entries.firstIndex { $0.name == entry.name } }
             scrollOffset = min(scrollOffset, ui.scrollLimit(count: entries.count))
         }
         if let result = imageLoad?.take() {
@@ -294,7 +324,7 @@ final class Panel {
     }
 
     var saved: SavedPanel {
-        SavedPanel(placement: placement, directory: directory, media: entry?.url, pan: pan,
+        SavedPanel(placement: placement, directory: directory, media: entry?.url, fit: fit, pan: pan,
                    paused: playback?.paused ?? false, muted: playback?.muted ?? false,
                    loopStart: playback?.loopStart ?? 0, loopEnd: playback?.loopEnd)
     }

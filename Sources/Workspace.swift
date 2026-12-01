@@ -415,8 +415,9 @@ final class Workspace {
                         } else {
                             action = .scroll
                         }
-                    } else if !panel.browser, ui.back.rect.contains(point) {
-                        action = .back
+                    } else if !panel.browser, let button = ui.mediaButtons(on: panel, panorama: panorama === panel)
+                        .first(where: { $0.rect.contains(point) }) {
+                        action = button.action
                     } else {
                         action = ui.grip(at: point) ?? (panel.playback != nil || panel.contentAspect != nil ? .media : nil)
                     }
@@ -443,16 +444,20 @@ final class Workspace {
             default: break
             }
         case .close, .back:
-            if let history, let playback = panel.playback, let state = playback.savedState {
-                history.record([playback.url.path: state])
-            }
-            if panorama === panel { panorama = nil }
+            leaveMedia(panel)
             if action == .back {
                 panel.browse(panel.directory, offset: panel.scrollOffset)
                 rememberBrowserDirectory(panel.directory)
             } else {
                 panels.removeAll { $0 === panel }
             }
+        case .toggleFit: panel.fit.toggle()
+        case .adjacentFile(let offset):
+            guard let entry = panel.adjacentEntry(offset), panel.canOpenAdjacent(entry) else { return }
+            leaveMedia(panel)
+            panel.open(entry, history: history)
+        case .skip(let seconds):
+            if let playback = panel.playback { playback.seek(playback.time + Double(seconds), precise: true) }
         case .play: panel.playback?.togglePaused()
         case .mute:
             if let playback = panel.playback { playback.muted.toggle() }
@@ -470,6 +475,13 @@ final class Workspace {
         case .panorama: togglePanorama(panel)
         }
         if pointer.grab == nil { dirty = true }
+    }
+
+    private func leaveMedia(_ panel: Panel) {
+        if let history, let playback = panel.playback, let state = playback.savedState {
+            history.record([playback.url.path: state])
+        }
+        if panorama === panel { panorama = nil }
     }
 
     private func selectEntry(_ index: Int, on panel: Panel) {
