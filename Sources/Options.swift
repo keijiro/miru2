@@ -20,7 +20,7 @@ struct Options {
 
     init(arguments: [String]) throws {
         let files = FileManager.default
-        root = files.homeDirectoryForCurrentUser.appendingPathComponent("Movies", isDirectory: true)
+        root = URL(fileURLWithPath: "Library", isDirectory: true)
         let support = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Miru")
         layoutDirectory = support.appendingPathComponent("Layouts")
         playbackHistoryURL = support.appendingPathComponent("Playback.json")

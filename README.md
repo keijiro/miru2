@@ -8,6 +8,7 @@ You’ll need macOS 14 or later, Xcode, Git, CMake, and Ninja. The first build f
 
 ```sh
 ./build.sh
+mkdir -p Library
 ./run.sh
 ```
 
@@ -15,7 +16,7 @@ Connect to your Mac from a passthrough-capable OXRSys client. For Wi-Fi streamin
 
 The first build creates `.build/runtime/oxrsys-runtime.toml` with `passthrough_enabled` and `app_alpha_blend_passthrough` enabled. If you have a configuration at `~/Library/Application Support/OXRSys/oxrsys-runtime.toml`, OXRSys gives it precedence. Enable both settings there as well.
 
-miru uses `~/Movies` as its media library by default. Pass `--library DIRECTORY` to use a different folder. Window placement, open files, mute settings, and the active panorama and its orientation are saved per library. Playback supports the video and audio formats available through AVFoundation. Audio plays through the Mac.
+miru uses `./Library` relative to the current working directory as its media library by default. Pass `--library DIRECTORY` to use a different folder. Window placement, open files, mute settings, and the active panorama and its orientation are saved per library. Playback supports the video and audio formats available through AVFoundation. Audio plays through the Mac.
 
 Video and audio resume from their saved positions with their A/B loop points. Miru saves playback history when you switch files, return to the browser, or quit. If you open the same file in multiple views, the last view closed supplies the saved state. When quitting with several views of the same file still open, the most recently opened view supplies it.
 
@@ -63,3 +64,9 @@ AVPlayer outputs 8-bit YCbCr frames in IOSurfaces. miru maps their luma and chro
 ```
 
 Repeat `--open` to supply multiple files. `--stress-count` cycles through the supplied videos to open the requested number of muted windows and automatically enables `--metrics`. The metrics report stereo submission rate, video texture updates, and 95th-percentile CPU time, GPU time, and frame interval every two seconds. Use the Simulator’s **RECV** counter and OXRSys encoder statistics to check the downstream stream.
+
+## Tips
+
+On a stable connection, consider setting `abr_mode = "off"` and explicitly choosing a fixed bitrate with `bitrate_mbps` in the `[streaming]` section of your OXRSys configuration. Adaptive bitrate can sometimes lower the bitrate more than necessary.
+
+Edit `~/Library/Application Support/OXRSys/oxrsys-runtime.toml` if it exists. Otherwise, edit `.build/runtime/oxrsys-runtime.toml` in the miru project directory.
