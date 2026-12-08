@@ -27,6 +27,7 @@ final class Panel {
     private(set) var entries: [MediaEntry] = []
     private(set) var scrollOffset: Float = 0
     private var scrollVelocity: Float = 0
+    private var stickHoldTime: Float = 0
     private var parents: [(directory: URL, offset: Float)] = []
     private(set) var listingError: String?
     private(set) var thumbnails: [URL: CGImage] = [:]
@@ -161,7 +162,7 @@ final class Panel {
         listingError = nil
         listing = loadDirectory(url, root: root)
         scrollOffset = offset
-        scrollVelocity = 0
+        stopScrolling()
     }
 
     func openFolder(_ folder: MediaEntry) {
@@ -179,10 +180,13 @@ final class Panel {
         let firstEntry = Int(row) * initial.columns
         let newRow = Float(firstEntry / ui.columns) + (row - floor(row))
         scrollOffset = min(newRow * ui.rowHeight, ui.scrollLimit(count: entries.count))
-        scrollVelocity = 0
+        stopScrolling()
     }
 
-    func stopScrolling() { scrollVelocity = 0 }
+    func stopScrolling() {
+        scrollVelocity = 0
+        stickHoldTime = 0
+    }
 
     func updateScroll(dragTarget: Float?, stick: Float, delta: Float) {
         guard browser, !loading else { return }
@@ -190,12 +194,19 @@ final class Panel {
         guard dt > 0 else { return }
         let limit = ui.scrollLimit(count: entries.count)
         if let dragTarget {
+            stickHoldTime = 0
             let target = clamp(dragTarget, 0, limit)
             let movement = (target - scrollOffset) * (1 - exp(-40 * dt))
             scrollOffset += movement
             scrollVelocity += (movement / dt - scrollVelocity) * (1 - exp(-22 * dt))
         } else {
-            let speed = -copysign(max(0, abs(stick) - 0.15) / 0.85, stick) * 1.4
+            let tilt = clamp((abs(stick) - 0.15) / 0.85, 0, 1)
+            if tilt == 0 || stick.sign != stickHoldTime.sign { stickHoldTime = 0 }
+            if tilt > 0 {
+                stickHoldTime = copysign(min(abs(stickHoldTime) + dt, 2), stick)
+            }
+            let holdBoost = clamp((abs(stickHoldTime) - 0.4) / 1.6, 0, 1)
+            let speed = -copysign(tilt * (1.4 + tilt * tilt * (2.8 + 4.2 * holdBoost)), stick)
             scrollVelocity += (speed - scrollVelocity) * (1 - exp(-(speed == 0 ? 8 : 14) * dt))
             if abs(scrollVelocity) < 0.001 && speed == 0 { scrollVelocity = 0 }
             scrollOffset += scrollVelocity * dt
