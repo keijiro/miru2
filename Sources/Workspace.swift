@@ -181,13 +181,13 @@ final class Workspace {
             var indexedPanels: [Int: Panel] = [:]
             for (index, state) in restored.panels.enumerated() {
                 let directory = state.directory.resolvingSymlinksInPath()
-                guard state.directory.isFileURL, isInside(directory, root: root),
+                guard state.directory.isFileURL,
                       state.placement.center.allFinite, state.placement.size.allFinite else { continue }
                 var placement = state.placement
                 placement.center = origin.position + rotation.act(placement.center)
                 placement.size = simd_clamp(placement.size, PanelUI.minimumSize, [6, 6])
                 let panel = Panel(placement: placement, directory: directory, root: root, device: device)
-                if let url = state.media, url.isFileURL, isInside(url.resolvingSymlinksInPath(), root: root),
+                if let url = state.media, url.isFileURL,
                    FileManager.default.fileExists(atPath: url.path), let kind = MediaKind(url: url) {
                     panel.open(MediaEntry(url: url, kind: kind), state: state, history: history)
                 } else {
@@ -291,8 +291,7 @@ final class Workspace {
         if let saved = lastBrowserDirectory, saved.isFileURL {
             let directory = saved.standardizedFileURL.resolvingSymlinksInPath()
             var isDirectory: ObjCBool = false
-            if isInside(directory, root: root),
-               FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            if FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue {
                 return directory
             }
         }
@@ -453,7 +452,7 @@ final class Workspace {
             }
         case .toggleFit: panel.fit.toggle()
         case .adjacentFile(let offset):
-            guard let entry = panel.adjacentEntry(offset), panel.canOpenAdjacent(entry) else { return }
+            guard let entry = panel.adjacentEntry(offset) else { return }
             leaveMedia(panel)
             panel.open(entry, history: history)
         case .skip(let seconds):
@@ -486,7 +485,6 @@ final class Workspace {
 
     private func selectEntry(_ index: Int, on panel: Panel) {
         let entry = panel.entries[index]
-        guard isInside(entry.url.resolvingSymlinksInPath(), root: root) else { return }
         if entry.kind == .folder {
             panel.openFolder(entry)
         } else {

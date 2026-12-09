@@ -108,13 +108,6 @@ final class Panel {
         return Rect(start.x, start.y, 1 - cropped.x, 1 - cropped.y)
     }
 
-    // Explicitly opened files can be outside the library. Navigate their own folder in that case.
-    private var navigationRoot: URL
-
-    func canOpenAdjacent(_ entry: MediaEntry) -> Bool {
-        isInside(entry.url.resolvingSymlinksInPath(), root: navigationRoot)
-    }
-
     private var entryIndex: Int?
     func adjacentEntry(_ offset: Int) -> MediaEntry? {
         guard let entryIndex else { return nil }
@@ -138,7 +131,6 @@ final class Panel {
         self.placement = placement
         self.directory = directory
         self.root = root
-        self.navigationRoot = root
         self.device = device
     }
 
@@ -155,12 +147,11 @@ final class Panel {
             mediaStarted = nil
         }
         entryIndex = nil
-        navigationRoot = root
         directory = url
         resetThumbnails()
         entries = []
         listingError = nil
-        listing = loadDirectory(url, root: root)
+        listing = loadDirectory(url)
         scrollOffset = offset
         stopScrolling()
     }
@@ -256,8 +247,7 @@ final class Panel {
         self.entry = entry
         if entries.isEmpty {
             let folder = entry.url.deletingLastPathComponent().resolvingSymlinksInPath()
-            navigationRoot = isInside(folder, root: root) ? root : folder
-            listing = loadDirectory(folder, root: navigationRoot)
+            listing = loadDirectory(folder)
         }
         entryIndex = entries.firstIndex { $0.url == entry.url }
         if let state { fit = state.fit ?? false }
@@ -300,7 +290,8 @@ final class Panel {
             case .failure(let error): listingError = error.localizedDescription
             }
             if browser && (directory != root || !parents.isEmpty) {
-                let parent = MediaEntry(url: parents.last?.directory ?? directory.deletingLastPathComponent(), kind: .folder, isParent: true)
+                let fallback = isInside(directory, root: root) ? directory.deletingLastPathComponent() : root
+                let parent = MediaEntry(url: parents.last?.directory ?? fallback, kind: .folder, isParent: true)
                 entries.insert(parent, at: 0)
             }
             if let entry { entryIndex = entries.firstIndex { $0.name == entry.name } }

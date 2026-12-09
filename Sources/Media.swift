@@ -40,7 +40,7 @@ final class MediaLoad<Value>: @unchecked Sendable {
     }
 }
 
-func loadDirectory(_ directory: URL, root: URL) -> MediaLoad<Result<[MediaEntry], Error>> {
+func loadDirectory(_ directory: URL) -> MediaLoad<Result<[MediaEntry], Error>> {
     let result = MediaLoad<Result<[MediaEntry], Error>>()
     DispatchQueue.global(qos: .userInitiated).async {
         result.complete(Result {
@@ -52,7 +52,7 @@ func loadDirectory(_ directory: URL, root: URL) -> MediaLoad<Result<[MediaEntry]
                 guard let info = try? url.resourceValues(forKeys: keys) else { return nil }
                 if info.isSymbolicLink == true {
                     let target = url.resolvingSymlinksInPath()
-                    guard isInside(target, root: root), target != directory,
+                    guard target.path != directory.path,
                           let targetInfo = try? target.resourceValues(forKeys: keys) else { return nil }
                     if targetInfo.isDirectory == true { return MediaEntry(url: url, kind: .folder) }
                     if targetInfo.isRegularFile == true, let kind = MediaKind(url: url) {

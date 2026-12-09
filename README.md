@@ -20,6 +20,8 @@ miru uses `./Library` relative to the current working directory as its media lib
 
 Video and audio resume from their saved positions with their A/B loop points. Miru saves playback history when you switch files, return to the browser, or quit. If you open the same file in multiple views, the last view closed supplies the saved state. When quitting with several views of the same file still open, the most recently opened view supplies it.
 
+The file browser follows symbolic links to folders and supported media, including targets outside the library. After opening a linked folder, **↑ Up** returns to the folder you came from. If you reopen an outside folder without navigation history, **↑ Up** returns to the library root.
+
 Playback history is stored in `~/Library/Application Support/Miru/Playback.json`. The browser reuses image and video thumbnails from `~/Library/Caches/Miru/Thumbnails/v1/` and trims the cache when it exceeds 256 MiB.
 
 ### OXRSys Simulator
