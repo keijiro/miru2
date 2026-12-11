@@ -271,6 +271,7 @@ final class Renderer {
             let preview = Rect(0.012, 0.009, size.x - 0.024, 0.1465).normalized(in: size)
             if let thumbnail {
                 canvas.thumbnail(thumbnail, in: preview)
+                if entry.kind == .folder { canvas.folder(in: preview, overlay: true) }
             } else if entry.kind == .folder {
                 canvas.folder(in: preview)
             } else if entry.kind == .audio {

@@ -40,33 +40,37 @@ final class MediaLoad<Value>: @unchecked Sendable {
     }
 }
 
+func directoryEntries(in directory: URL) throws -> [MediaEntry] {
+    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+    let files = try FileManager.default.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
+    )
+    return files.compactMap { url -> MediaEntry? in
+        guard let info = try? url.resourceValues(forKeys: keys) else { return nil }
+        if info.isSymbolicLink == true {
+            let target = url.resolvingSymlinksInPath()
+            guard target.path != directory.path,
+                  let targetInfo = try? target.resourceValues(forKeys: keys) else { return nil }
+            if targetInfo.isDirectory == true { return MediaEntry(url: url, kind: .folder) }
+            if targetInfo.isRegularFile == true, let kind = MediaKind(url: url) {
+                return MediaEntry(url: url, kind: kind)
+            }
+            return nil
+        }
+        if info.isDirectory == true { return MediaEntry(url: url, kind: .folder) }
+        guard info.isRegularFile == true, let kind = MediaKind(url: url) else { return nil }
+        return MediaEntry(url: url, kind: kind)
+    }.sorted {
+        if ($0.kind == .folder) != ($1.kind == .folder) { return $0.kind == .folder }
+        return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+    }
+}
+
 func loadDirectory(_ directory: URL) -> MediaLoad<Result<[MediaEntry], Error>> {
     let result = MediaLoad<Result<[MediaEntry], Error>>()
     DispatchQueue.global(qos: .userInitiated).async {
         result.complete(Result {
-            let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
-            let files = try FileManager.default.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
-            )
-            return files.compactMap { url -> MediaEntry? in
-                guard let info = try? url.resourceValues(forKeys: keys) else { return nil }
-                if info.isSymbolicLink == true {
-                    let target = url.resolvingSymlinksInPath()
-                    guard target.path != directory.path,
-                          let targetInfo = try? target.resourceValues(forKeys: keys) else { return nil }
-                    if targetInfo.isDirectory == true { return MediaEntry(url: url, kind: .folder) }
-                    if targetInfo.isRegularFile == true, let kind = MediaKind(url: url) {
-                        return MediaEntry(url: url, kind: kind)
-                    }
-                    return nil
-                }
-                if info.isDirectory == true { return MediaEntry(url: url, kind: .folder) }
-                guard info.isRegularFile == true, let kind = MediaKind(url: url) else { return nil }
-                return MediaEntry(url: url, kind: kind)
-            }.sorted {
-                if ($0.kind == .folder) != ($1.kind == .folder) { return $0.kind == .folder }
-                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-            }
+            try directoryEntries(in: directory)
         })
     }
     return result

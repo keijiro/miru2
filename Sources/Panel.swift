@@ -235,7 +235,7 @@ final class Panel {
         thumbnails = thumbnails.filter { urls.contains($0.key) }
         cardTextures = cardTextures.filter { urls.contains($0.key) }
         remainingThumbnails = visible.filter {
-            ($0.kind == .image || $0.kind == .video) &&
+            !$0.isParent && $0.kind != .audio &&
             $0.url != thumbnailURL && !attemptedThumbnails.contains($0.url)
         }[...]
     }

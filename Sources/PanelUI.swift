@@ -307,17 +307,23 @@ struct Canvas {
         context.strokePath()
     }
 
-    func folder(in rect: Rect) {
+    func folder(in rect: Rect, overlay: Bool = false) {
         let box = bounds(rect)
         context.saveGState()
-        context.translateBy(x: box.midX, y: box.midY)
-        context.setStrokeColor(gray: 0.74, alpha: 1)
+        if overlay {
+            context.translateBy(x: box.minX + 25, y: box.maxY - 20)
+            context.scaleBy(x: 0.65, y: 0.65)
+            context.setFillColor(gray: 0.08, alpha: 0.85)
+        } else {
+            context.translateBy(x: box.midX, y: box.midY)
+        }
+        context.setStrokeColor(gray: overlay ? 1 : 0.74, alpha: 1)
         context.setLineWidth(1.75)
         context.addLines(between: [CGPoint(x: -30, y: -21), CGPoint(x: -30, y: 23),
                                    CGPoint(x: -8, y: 23), CGPoint(x: 1, y: 15),
                                    CGPoint(x: 30, y: 15), CGPoint(x: 30, y: -21)])
         context.closePath()
-        context.strokePath()
+        context.drawPath(using: overlay ? .fillStroke : .stroke)
         context.restoreGState()
     }
 

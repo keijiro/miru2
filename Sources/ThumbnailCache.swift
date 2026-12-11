@@ -15,6 +15,13 @@ actor ThumbnailCache {
 
     func image(for entry: MediaEntry) async -> CGImage? {
         guard !Task.isCancelled else { return nil }
+        if entry.kind == .folder {
+            let directory = entry.url.resolvingSymlinksInPath()
+            guard let cover = try? directoryEntries(in: directory).first(where: {
+                $0.kind == .image || $0.kind == .video
+            }) else { return nil }
+            return await image(for: cover)
+        }
         let destination = cacheURL(for: entry)
         if let destination,
            let data = try? Data(contentsOf: destination),
