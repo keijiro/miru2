@@ -113,12 +113,11 @@ private final class Eye {
     let swapchain: XrSwapchain
     let rect: XrRect2Di
     let multisampleColor: MTLTexture?
-    let sceneColor: MTLTexture?
     let depth: MTLTexture
     private let images: [MTLTexture]
 
     init(session: XrSession, device: MTLDevice, format: MTLPixelFormat, config: XrViewConfigurationView,
-         sampleCount: Int, supersampling: Bool) throws {
+         sampleCount: Int) throws {
         let width = config.recommendedImageRectWidth
         let height = config.recommendedImageRectHeight
         var info = XrSwapchainCreateInfo(
@@ -151,9 +150,8 @@ private final class Eye {
                 return texture
             }
 
-            let scale = supersampling ? 2 : 1
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: .depth32Float, width: Int(width) * scale, height: Int(height) * scale, mipmapped: false
+                pixelFormat: .depth32Float, width: Int(width), height: Int(height), mipmapped: false
             )
             if sampleCount > 1 {
                 descriptor.textureType = .type2DMultisample
@@ -166,26 +164,13 @@ private final class Eye {
             }
             depth = texture
             if sampleCount > 1 {
-                descriptor.pixelFormat = supersampling ? .rgba8Unorm_srgb : format
+                descriptor.pixelFormat = format
                 guard let color = device.makeTexture(descriptor: descriptor) else {
                     throw MiruError("Could not create a multisample color texture")
                 }
                 multisampleColor = color
             } else {
                 multisampleColor = nil
-            }
-            if supersampling {
-                descriptor.textureType = .type2D
-                descriptor.sampleCount = 1
-                descriptor.pixelFormat = .rgba8Unorm_srgb
-                descriptor.storageMode = .private
-                descriptor.usage = [.renderTarget, .shaderRead]
-                guard let color = device.makeTexture(descriptor: descriptor) else {
-                    throw MiruError("Could not create a Metal scene color texture")
-                }
-                sceneColor = color
-            } else {
-                sceneColor = nil
             }
             rect = XrRect2Di(offset: XrOffset2Di(), extent: XrExtent2Di(width: Int32(width), height: Int32(height)))
             swapchain = handle
@@ -384,20 +369,19 @@ func runMiru(stop: OSAllocatedUnfairLock<Bool>, options: Options) throws {
         "xrEnumerateViewConfigurationViews"
     )
     guard count == configs.count else { throw MiruError("Expected two OpenXR views, got \(count)") }
-    let sampleCount = options.multisampling && device.supportsTextureSampleCount(4) ? 4 : 1
+    let sampleCount = device.supportsTextureSampleCount(4) ? 4 : 1
     let eyes = try configs.map {
-        try Eye(session: session, device: device, format: format, config: $0, sampleCount: sampleCount, supersampling: options.supersampling)
+        try Eye(session: session, device: device, format: format, config: $0, sampleCount: sampleCount)
     }
     let shaders = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
         .appendingPathComponent("Shaders.metal")
-    let renderer = try Renderer(device: device, format: format, shaders: shaders, sampleCount: sampleCount, supersampling: options.supersampling)
+    let renderer = try Renderer(device: device, format: format, shaders: shaders, sampleCount: sampleCount)
     let workspace = try Workspace(options: options, device: device)
     let frames = SubmittedFrames()
     defer { frames.drain(); workspace.finish() }
     let metrics = options.metrics ? FrameMetrics() : nil
 
-    let resolution = options.supersampling ? "2x per axis SSAA" : "native resolution"
-    let aa = sampleCount > 1 ? "\(resolution) + \(sampleCount)x MSAA" : resolution
+    let aa = sampleCount > 1 ? "\(sampleCount)x MSAA" : "single sample"
     print("Metal device: \(device.name). OpenXR alpha blend enabled. Anti-aliasing: \(aa).")
     print("Media library: \(options.root.path)")
     print(options.simulator ? "Simulator: hold F/G or tap Esc to open a browser. Hold Esc to recenter." :
@@ -561,11 +545,13 @@ private func renderFrame(
     guard let command = queue.makeCommandBuffer() else { throw MiruError("Could not create a Metal command buffer") }
     try eyes[0].withImage { leftImage in
         try eyes[1].withImage { rightImage in
+            let sizes = eyes.map { Vec2(Float($0.depth.width), Float($0.depth.height)) }
+            try renderer.filterVideos(rendered, views: views, sizes: sizes, command: command)
             try renderer.encode(rendered, into: command, color: leftImage, depth: eyes[0].depth,
-                                sceneColor: eyes[0].sceneColor, multisampleColor: eyes[0].multisampleColor,
+                                multisampleColor: eyes[0].multisampleColor,
                                 view: views[0], eye: 0)
             try renderer.encode(rendered, into: command, color: rightImage, depth: eyes[1].depth,
-                                sceneColor: eyes[1].sceneColor, multisampleColor: eyes[1].multisampleColor,
+                                multisampleColor: eyes[1].multisampleColor,
                                 view: views[1], eye: 1)
             command.addCompletedHandler { completed in
                 withExtendedLifetime(rendered) {}

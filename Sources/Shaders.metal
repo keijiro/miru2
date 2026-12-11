@@ -2,7 +2,8 @@
 using namespace metal;
 
 constant bool srgbTarget [[function_constant(0)]];
-constexpr sampler linearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
+
+constexpr sampler mediaSampler(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(4));
 
 struct QuadVertex {
     float4 position [[position]];
@@ -31,7 +32,7 @@ fragment float4 solidFragment(QuadVertex in [[stage_in]], constant float4 &color
 
 fragment float4 imageFragment(QuadVertex in [[stage_in]], constant float4 &crop [[buffer(0)]],
                               constant float &opacity [[buffer(1)]], texture2d<float> image [[texture(0)]]) {
-    return outputColor(image.sample(linearClamp, crop.xy + in.uv * crop.zw) * opacity);
+    return outputColor(image.sample(mediaSampler, crop.xy + in.uv * crop.zw) * opacity);
 }
 
 fragment float4 ringFragment(QuadVertex in [[stage_in]], constant float &progress [[buffer(0)]]) {
@@ -55,8 +56,8 @@ float4 videoColor(float2 uv, constant VideoParameters &video,
                   texture2d<float> luma, texture2d<float> chroma) {
     float3 position = float3(uv, 1);
     float2 sampleUV = float2(dot(video.u.xyz, position), dot(video.v.xyz, position));
-    float y = (luma.sample(linearClamp, sampleUV).r - video.conversion.z) * video.conversion.w;
-    float2 cbcr = (chroma.sample(linearClamp, sampleUV).rg - 128.0 / 255.0)
+    float y = (luma.sample(mediaSampler, sampleUV).r - video.conversion.z) * video.conversion.w;
+    float2 cbcr = (chroma.sample(mediaSampler, sampleUV).rg - 128.0 / 255.0)
                   * (video.conversion.z == 0 ? 1.0 : 255.0 / 224.0);
     float kr = video.conversion.x, kb = video.conversion.y;
     float red = 2 * (1 - kr) * cbcr.y;
@@ -74,7 +75,6 @@ fragment float4 videoFragment(QuadVertex in [[stage_in]], constant VideoParamete
 struct PanoramaCamera {
     float4x4 eyeToPanorama;
     float4 fov;
-    float4 eyeUV;
 };
 
 struct PanoramaVertex {
@@ -92,27 +92,10 @@ vertex PanoramaVertex panoramaVertex(uint id [[vertex_id]], constant PanoramaCam
 }
 
 fragment float4 panoramaFragment(PanoramaVertex in [[stage_in]], constant VideoParameters &video [[buffer(0)]],
-                                 constant PanoramaCamera &camera [[buffer(1)]],
                                  texture2d<float> luma [[texture(0)]], texture2d<float> chroma [[texture(1)]]) {
     if (in.direction.z >= 0) discard_fragment();
     float3 ray = normalize(in.direction);
     float u = atan2(ray.x, -ray.z) / M_PI_F + 0.5;
     float v = 0.5 - asin(ray.y) / M_PI_F;
-    float eyeU = clamp(camera.eyeUV.z + u * 0.5, camera.eyeUV.x, camera.eyeUV.y);
-    return videoColor(float2(eyeU, v), video, luma, chroma);
-}
-
-vertex float4 fullscreenVertex(uint id [[vertex_id]]) {
-    float2 corners[] = {{-1, -1}, {3, -1}, {-1, 3}};
-    return float4(corners[id], 0, 1);
-}
-
-fragment float4 downsampleFragment(float4 position [[position]], texture2d<float> scene [[texture(0)]]) {
-    // Destination pixel centers lie halfway between the four source texel centers.
-    float2 uv = position.xy * 2 / float2(scene.get_width(), scene.get_height());
-    float4 color = scene.sample(linearClamp, uv);
-    if (srgbTarget || color.a <= 0) return color;
-    float3 rgb = saturate(color.rgb / color.a);
-    rgb = select(12.92 * rgb, 1.055 * powr(rgb, 1.0 / 2.4) - 0.055, rgb > 0.0031308);
-    return float4(rgb * color.a, color.a);
+    return videoColor(float2(u, v), video, luma, chroma);
 }

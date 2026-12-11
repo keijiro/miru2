@@ -13,7 +13,6 @@ private struct VideoParameters {
 private struct PanoramaCamera {
     var eyeToPanorama: simd_float4x4
     var fov: Vec4
-    var eyeUV: Vec4
 }
 
 enum Material {
@@ -59,7 +58,6 @@ final class Renderer {
     private let ring: MTLRenderPipelineState
     private let image: MTLRenderPipelineState
     private let video: MTLRenderPipelineState
-    private let downsample: MTLRenderPipelineState?
     private let panoramic: MTLRenderPipelineState
     private let depth: MTLDepthStencilState
     private let backgroundDepth: MTLDepthStencilState
@@ -67,12 +65,11 @@ final class Renderer {
 
     private var cardBackgrounds: [Bool: MTLTexture] = [:]
 
-    init(device: MTLDevice, format: MTLPixelFormat, shaders: URL, sampleCount: Int, supersampling: Bool) throws {
+    init(device: MTLDevice, format: MTLPixelFormat, shaders: URL, sampleCount: Int) throws {
         self.device = device
         let library = try device.makeLibrary(source: String(contentsOf: shaders, encoding: .utf8), options: nil)
         let constants = MTLFunctionConstantValues()
-        let sceneFormat: MTLPixelFormat = supersampling ? .rgba8Unorm_srgb : format
-        var srgb = sceneFormat == .bgra8Unorm_srgb || sceneFormat == .rgba8Unorm_srgb
+        var srgb = format == .bgra8Unorm_srgb || format == .rgba8Unorm_srgb
         constants.setConstantValue(&srgb, type: .bool, index: 0)
         func makePipeline(_ vertex: String, _ fragment: String, blend: Bool) throws -> MTLRenderPipelineState {
             guard let vertexShader = library.makeFunction(name: vertex) else { throw MiruError("Missing \(vertex)") }
@@ -83,7 +80,7 @@ final class Renderer {
             descriptor.rasterSampleCount = sampleCount
             descriptor.depthAttachmentPixelFormat = .depth32Float
             let color = descriptor.colorAttachments[0]!
-            color.pixelFormat = sceneFormat
+            color.pixelFormat = format
             color.isBlendingEnabled = blend
             color.sourceRGBBlendFactor = .one
             color.destinationRGBBlendFactor = .oneMinusSourceAlpha
@@ -96,19 +93,6 @@ final class Renderer {
         image = try makePipeline("quadVertex", "imageFragment", blend: true)
         video = try makePipeline("quadVertex", "videoFragment", blend: false)
         panoramic = try makePipeline("panoramaVertex", "panoramaFragment", blend: false)
-
-        if supersampling {
-            let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.label = "2x downsample"
-            descriptor.vertexFunction = library.makeFunction(name: "fullscreenVertex")
-            var srgbOutput = format == .bgra8Unorm_srgb || format == .rgba8Unorm_srgb
-            constants.setConstantValue(&srgbOutput, type: .bool, index: 0)
-            descriptor.fragmentFunction = try library.makeFunction(name: "downsampleFragment", constantValues: constants)
-            descriptor.colorAttachments[0].pixelFormat = format
-            downsample = try device.makeRenderPipelineState(descriptor: descriptor)
-        } else {
-            downsample = nil
-        }
 
         let descriptor = MTLDepthStencilDescriptor()
         guard let backgroundDepth = device.makeDepthStencilState(descriptor: descriptor) else {
@@ -368,13 +352,24 @@ final class Renderer {
 
     }
 
+    func filterVideos(_ frame: RenderFrame, views: [XrView], sizes: [Vec2], command: MTLCommandBuffer) throws {
+        if let (frame, uv, _) = frame.panorama {
+            try frame.filter.preparePanorama(frame, uv: uv, command: command)
+        }
+        for quad in frame.quads {
+            if case .video(let frame, let uv) = quad.material {
+                try frame.filter.preparePanel(frame, uv: uv, model: quad.model, views: views, sizes: sizes, command: command)
+            }
+        }
+    }
+
     func encode(_ frame: RenderFrame, into command: MTLCommandBuffer, color: MTLTexture, depth: MTLTexture,
-                sceneColor: MTLTexture?, multisampleColor: MTLTexture?, view: XrView, eye: Int) throws {
+                multisampleColor: MTLTexture?, view: XrView, eye: Int) throws {
         let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = multisampleColor ?? sceneColor ?? color
+        pass.colorAttachments[0].texture = multisampleColor ?? color
         pass.colorAttachments[0].loadAction = .clear
         if multisampleColor != nil {
-            pass.colorAttachments[0].resolveTexture = sceneColor ?? color
+            pass.colorAttachments[0].resolveTexture = color
             pass.colorAttachments[0].storeAction = .multisampleResolve
         } else {
             pass.colorAttachments[0].storeAction = .store
@@ -392,15 +387,9 @@ final class Renderer {
             encoder.setDepthStencilState(backgroundDepth)
             // Rotate the eye's viewing directions into the room-aligned panorama.
             let orientation = roomToPanorama * view.pose.orientation.rotation
-            // Keep bilinear luma and chroma samples in their own eye's half.
-            let horizontal = abs(uv.u.x) > 0.5 ? frame.chroma.width : frame.chroma.height
-            let inset = min(0.25, 0.5 / Float(horizontal))
-            let start = Float(eye) * 0.5
-            var camera = PanoramaCamera(eyeToPanorama: simd_float4x4(orientation), fov: view.fov.tangents,
-                                        eyeUV: [start + inset, start + 0.5 - inset, start, 0])
+            var camera = PanoramaCamera(eyeToPanorama: simd_float4x4(orientation), fov: view.fov.tangents)
             encoder.setVertexBytes(&camera, length: MemoryLayout<PanoramaCamera>.stride, index: 0)
-            encoder.setFragmentBytes(&camera, length: MemoryLayout<PanoramaCamera>.stride, index: 1)
-            bind(frame, uv: uv, to: encoder)
+            bind(frame, uv: uv, eye: eye, to: encoder)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
 
@@ -426,7 +415,7 @@ final class Renderer {
                 encoder.setFragmentTexture(texture, index: 0)
             case .video(let frame, let uv):
                 pipeline = video
-                bind(frame, uv: uv, to: encoder)
+                bind(frame, uv: uv, eye: eye, to: encoder)
             }
             if activePipeline !== pipeline {
                 encoder.setRenderPipelineState(pipeline)
@@ -435,26 +424,13 @@ final class Renderer {
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
         encoder.endEncoding()
-
-        if let downsample, let sceneColor {
-            let pass = MTLRenderPassDescriptor()
-            pass.colorAttachments[0].texture = color
-            pass.colorAttachments[0].loadAction = .dontCare
-            pass.colorAttachments[0].storeAction = .store
-            guard let resolve = command.makeRenderCommandEncoder(descriptor: pass) else {
-                throw MiruError("Could not create the downsample encoder")
-            }
-            resolve.setRenderPipelineState(downsample)
-            resolve.setFragmentTexture(sceneColor, index: 0)
-            resolve.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            resolve.endEncoding()
-        }
     }
 
-    private func bind(_ frame: VideoFrame, uv: VideoUV, to encoder: MTLRenderCommandEncoder) {
+    private func bind(_ frame: VideoFrame, uv: VideoUV, eye: Int, to encoder: MTLRenderCommandEncoder) {
         var params = VideoParameters(conversion: frame.conversion, u: uv.u, v: uv.v)
         encoder.setFragmentBytes(&params, length: MemoryLayout<VideoParameters>.stride, index: 0)
-        encoder.setFragmentTexture(frame.luma, index: 0)
-        encoder.setFragmentTexture(frame.chroma, index: 1)
+        let (luma, chroma) = frame.filter.textures(for: frame, eye: eye)
+        encoder.setFragmentTexture(luma, index: 0)
+        encoder.setFragmentTexture(chroma, index: 1)
     }
 }

@@ -185,7 +185,7 @@ struct LabelTexture {
 }
 
 func makeTexture(
-    width: Int, height: Int, device: MTLDevice, draw: (CGContext) -> Void
+    width: Int, height: Int, device: MTLDevice, mipmapped: Bool = false, draw: (CGContext) -> Void
 ) -> MTLTexture? {
     guard let color = CGColorSpace(name: CGColorSpace.sRGB),
           let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
@@ -193,7 +193,7 @@ func makeTexture(
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
           let pixels = context.data else { return nil }
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-        pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false
+        pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: mipmapped
     )
     descriptor.usage = .shaderRead
     guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }

@@ -146,9 +146,17 @@ private struct VideoAsset {
 }
 
 func imageTexture(_ image: CGImage, device: MTLDevice) -> MTLTexture? {
-    makeTexture(width: image.width, height: image.height, device: device) { context in
+    guard let texture = makeTexture(width: image.width, height: image.height, device: device, mipmapped: true, draw: { context in
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-    }
+    }) else { return nil }
+    guard texture.mipmapLevelCount > 1 else { return texture }
+    guard let command = device.makeCommandQueue()?.makeCommandBuffer(),
+          let blit = command.makeBlitCommandEncoder() else { return nil }
+    blit.generateMipmaps(for: texture)
+    blit.endEncoding()
+    command.commit()
+    command.waitUntilCompleted() // Image loading runs on a background queue.
+    return command.status == .completed ? texture : nil
 }
 
 struct VideoUV {
@@ -186,9 +194,10 @@ final class VideoFrame {
     private let planes: (CVMetalTexture, CVMetalTexture)
     let luma: MTLTexture
     let chroma: MTLTexture
+    let filter: VideoFilter
     let conversion: Vec4
 
-    init?(buffer: CVPixelBuffer, cache: CVMetalTextureCache) {
+    init?(buffer: CVPixelBuffer, cache: CVMetalTextureCache, filter: VideoFilter) {
         let format = CVPixelBufferGetPixelFormatType(buffer)
         let full = format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         guard full || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
@@ -196,6 +205,7 @@ final class VideoFrame {
               let y = Self.texture(buffer, cache: cache, plane: 0, format: .r8Unorm),
               let cbcr = Self.texture(buffer, cache: cache, plane: 1, format: .rg8Unorm),
               let luma = CVMetalTextureGetTexture(y), let chroma = CVMetalTextureGetTexture(cbcr) else { return nil }
+        self.filter = filter
         self.buffer = buffer
         self.planes = (y, cbcr)
         self.luma = luma
@@ -228,6 +238,7 @@ final class Playback {
     let url: URL
     let openedAt = DispatchTime.now()
     private let player = AVPlayer()
+    private let filter = VideoFilter()
     private var output: AVPlayerItemVideoOutput?
     private var videoAsset: VideoAsset?
     private var videoLoad: MediaLoad<(VideoAsset, VideoUV)>?
@@ -384,7 +395,7 @@ final class Playback {
             }
             if output.hasNewPixelBuffer(forItemTime: itemTime),
                let buffer = output.copyPixelBuffer(forItemTime: itemTime, itemTimeForDisplay: nil),
-               let texture = VideoFrame(buffer: buffer, cache: cache) {
+               let texture = VideoFrame(buffer: buffer, cache: cache, filter: filter) {
                 frame = texture
                 return true
             }

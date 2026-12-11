@@ -59,7 +59,7 @@ Press `Ctrl+C` in the terminal to end the session.
 
 ## Video rendering and performance
 
-By default (`--msaa`), miru renders each eye at the OpenXR recommended resolution with 4x MSAA on supported GPUs. Use `--ssaa` for supersampling alone. It doubles the width and height and averages each 2×2 block in linear light for streaming. Use `--ssaa-msaa` to apply 4x MSAA at the doubled resolution before downsampling. GPUs without 4x MSAA support use single-sample rendering at the selected resolution. Add `--metrics` to any mode to compare frame times.
+miru renders each eye at the OpenXR recommended resolution. It uses 4x MSAA when the GPU supports it and single-sample rendering otherwise. Use `--metrics` to measure frame times.
 
 AVPlayer outputs 8-bit YCbCr frames in IOSurfaces. miru maps their luma and chroma planes to Metal textures through `CVMetalTextureCache`, shares each frame between the two eyes, and converts it to RGB in the fragment shader. The video path avoids CPU pixel readbacks and intermediate RGB textures. Both eyes are rendered in one command buffer, and OXRSys uses the same Metal queue for streaming. Video output is SDR.
 
