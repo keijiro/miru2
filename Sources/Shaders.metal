@@ -101,3 +101,18 @@ fragment float4 panoramaFragment(PanoramaVertex in [[stage_in]], constant VideoP
     float eyeU = clamp(camera.eyeUV.z + u * 0.5, camera.eyeUV.x, camera.eyeUV.y);
     return videoColor(float2(eyeU, v), video, luma, chroma);
 }
+
+vertex float4 fullscreenVertex(uint id [[vertex_id]]) {
+    float2 corners[] = {{-1, -1}, {3, -1}, {-1, 3}};
+    return float4(corners[id], 0, 1);
+}
+
+fragment float4 downsampleFragment(float4 position [[position]], texture2d<float> scene [[texture(0)]]) {
+    // Destination pixel centers lie halfway between the four source texel centers.
+    float2 uv = position.xy * 2 / float2(scene.get_width(), scene.get_height());
+    float4 color = scene.sample(linearClamp, uv);
+    if (srgbTarget || color.a <= 0) return color;
+    float3 rgb = saturate(color.rgb / color.a);
+    rgb = select(12.92 * rgb, 1.055 * powr(rgb, 1.0 / 2.4) - 0.055, rgb > 0.0031308);
+    return float4(rgb * color.a, color.a);
+}

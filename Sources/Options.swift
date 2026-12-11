@@ -4,7 +4,7 @@ struct Options {
     static let usage = """
         Usage: ./run.sh [--simulator] [--library DIRECTORY] [--open FILE]…
                         [--panorama] [--metrics] [--stress-count COUNT] [--seconds N]
-                        [--layout-directory DIRECTORY]
+                        [--layout-directory DIRECTORY] [--msaa | --ssaa | --ssaa-msaa]
         """
 
     var root: URL
@@ -13,6 +13,8 @@ struct Options {
     var thumbnailCacheDirectory: URL
     var media: [URL] = []
     var simulator = false
+    var supersampling = false
+    var multisampling = true
     var metrics = false
     var startPanorama = false
     var stressCount: Int?
@@ -39,6 +41,9 @@ struct Options {
             case "--open":
                 media.append(URL(fileURLWithPath: try value(for: arg)).standardizedFileURL)
             case "--simulator": simulator = true
+            case "--msaa", "--ssaa", "--ssaa-msaa":
+                supersampling = arg != "--msaa"
+                multisampling = arg != "--ssaa"
             case "--metrics": metrics = true
             case "--panorama": startPanorama = true
             case "--stress-count":
