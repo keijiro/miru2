@@ -45,7 +45,8 @@ actor ThumbnailCache {
         let url = URL(fileURLWithPath: path)
         guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
               let date = values.contentModificationDate, let size = values.fileSize else { return nil }
-        let key = "\(entry.kind.rawValue)\u{0}\(date.timeIntervalSinceReferenceDate.bitPattern)\u{0}\(size)\u{0}\(path)"
+        let kind = entry.kind == .video ? "video-midpoint" : entry.kind.rawValue
+        let key = "\(kind)\u{0}\(date.timeIntervalSinceReferenceDate.bitPattern)\u{0}\(size)\u{0}\(path)"
         let name = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         return directory.appendingPathComponent(name)
     }

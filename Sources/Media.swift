@@ -109,8 +109,17 @@ func loadThumbnail(_ entry: MediaEntry) async -> CGImage? {
     let generator = AVAssetImageGenerator(asset: video.asset)
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = CGSize(width: 256, height: 144)
+    var time = CMTime.zero
+    if entry.kind == .video, let duration = try? await video.asset.load(.duration),
+       duration.isNumeric, duration > .zero {
+        time = CMTimeMultiplyByRatio(duration, multiplier: 1, divisor: 2)
+        let tolerance = CMTime(seconds: min(1, duration.seconds * 0.1), preferredTimescale: 60_000)
+        generator.requestedTimeToleranceBefore = tolerance
+        generator.requestedTimeToleranceAfter = tolerance
+    }
     return try? await withTaskCancellationHandler {
-        try await generator.image(at: .zero).image
+        try Task.checkCancellation()
+        return try await generator.image(at: time).image
     } onCancel: {
         generator.cancelAllCGImageGeneration()
     }
